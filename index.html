@@ -1,10 +1,10 @@
-<!doctype html>
+<!doctype html>  
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>لعبة Pousse-Pousse</title>
-<meta property="og:image" content="https://smwknjyb5-glitch.github.io/pousse/pousse.png">
+  <meta property="og:image" content="https://smwknjyb5-glitch.github.io/pousse/pousse.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="صورة تطبيق  البازل">
@@ -23,6 +23,7 @@ button,select,label.btn{font:inherit;padding:9px 16px;border:2px solid var(--ink
 .t{position:absolute;padding:3px;border:0;background:none;transition:left .12s,top .12s}
 .t span{display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:8px;background-color:var(--tile);box-shadow:inset 0 -5px var(--edge);color:#12343b;font-weight:bold;font-size:clamp(1.3rem,8vw,2.4rem)}
 .img span{box-shadow:none;font-size:.9rem;align-items:flex-start;justify-content:flex-start;padding:3px;color:#fff;text-shadow:0 0 3px #000}
+.hint span{outline:5px solid #e8432e;outline-offset:-5px}
 #msg{min-height:1.6em;font-size:1.2rem;font-weight:bold}
 @media(prefers-reduced-motion:reduce){.t{transition:none}}
 </style>
@@ -39,6 +40,7 @@ button,select,label.btn{font:inherit;padding:9px 16px;border:2px solid var(--ink
 <button id="nums">العب بالأرقام</button>
 </div>
 <div class="row"><b>الحركات: <span id="moves">0</span></b><b>الوقت: <span id="time">0</span> ث</b><b>الأفضل: <span id="best">-</span></b></div>
+<div class="row"><button id="hint">المساعد: تلميح</button><button id="auto">حل تلقائي</button></div>
 <div id="board"></div>
 <p id="msg" role="status"></p>
 <p>المس قطعة بجانب الفراغ (أو في نفس صفه أو عموده) لدفعها، أو استعمل أسهم لوحة المفاتيح.</p>
@@ -55,6 +57,7 @@ function showBest(){let b=null;try{b=localStorage.getItem(bestKey())}catch(e){}$
 function swap(a,b){[pos[a],pos[b]]=[pos[b],pos[a]]}
 function neighbors(i){const r=Math.floor(i/n),c=i%n,o=[];if(r>0)o.push(i-n);if(r<n-1)o.push(i+n);if(c>0)o.push(i-1);if(c<n-1)o.push(i+1);return o}
 function start(){
+  stopAuto(); helped=false;
   n=+$('size').value; clearInterval(timer); timer=null; moves=secs=0; done=false;
   $('moves').textContent=0; $('time').textContent=0; $('msg').textContent='';
   pos=[...Array(n*n).keys()];
@@ -69,7 +72,7 @@ function start(){
     b.setAttribute('aria-label','القطعة '+(v+1));
     s.textContent=v+1;
     if(img){s.style.backgroundImage=`url(${img})`;s.style.backgroundSize=n*100+'%';s.style.backgroundPosition=`${(v%n)*100/(n-1)}% ${Math.floor(v/n)*100/(n-1)}%`}
-    b.append(s); b.onclick=()=>push(pos.indexOf(v)); board.append(b); els.push(b);
+    b.append(s); b.onclick=()=>{if(!auto)push(pos.indexOf(v))}; board.append(b); els.push(b);
   }
   place(); showBest();
 }
@@ -80,22 +83,71 @@ function push(i){
   if(i===e||(!sameRow&&!sameCol))return;
   const step=(sameRow?1:n)*(i>e?1:-1);
   while(e!==i){swap(e,e+step);e+=step;moves++}
-  $('moves').textContent=moves;
+  $('moves').textContent=moves; clearHint(); $('msg').textContent='';
   if(!timer)timer=setInterval(()=>$('time').textContent=++secs,1000);
   place();
   if(pos.every((v,k)=>v===k)){
     done=true; clearInterval(timer);
-    $('msg').textContent=`أحسنت! رتبتها في ${moves} حركة و ${secs} ثانية`;
-    try{const b=+localStorage.getItem(bestKey());if(!b||moves<b)localStorage.setItem(bestKey(),moves)}catch(x){}
+    $('msg').textContent=helped?`تم ترتيبها بمساعدة المساعد في ${moves} حركة`:`أحسنت! رتبتها في ${moves} حركة و ${secs} ثانية`;
+    try{const b=+localStorage.getItem(bestKey());if(!helped&&(!b||moves<b))localStorage.setItem(bestKey(),moves)}catch(x){}
     showBest();
   }
 }
 addEventListener('keydown',ev=>{
   const d={ArrowUp:[1,0],ArrowDown:[-1,0],ArrowLeft:[0,1],ArrowRight:[0,-1]}[ev.key];
-  if(!d||ev.target.tagName==='SELECT')return; ev.preventDefault();
+  if(!d||auto||ev.target.tagName==='SELECT')return; ev.preventDefault();
   const e=pos.indexOf(blank()),r=Math.floor(e/n)+d[0],c=e%n+d[1];
   if(r>=0&&r<n&&c>=0&&c<n)push(r*n+c);
 });
+// المساعد: يرتب الصف العلوي ثم العمود الأيسر، ويكرر ذلك حتى يبقى مربع 2×2
+let auto=null, helped=false;
+function stages(){
+  const out=[];let k=0;
+  for(;n-k>2;k++){
+    for(let c=k;c<n-2;c++)out.push([k*n+c]);
+    out.push([k*n+n-2,k*n+n-1]);
+    for(let r=k+1;r<n-2;r++)out.push([r*n+k]);
+    out.push([(n-2)*n+k,(n-1)*n+k]);
+  }
+  out.push([k*n+k,k*n+k+1,(k+1)*n+k]);
+  return out;
+}
+// بحث بالعرض يتتبع الفراغ والقطع المطلوبة فقط، ويعيد الخانة التي يجب دفع قطعتها
+function nextMove(){
+  const locked=new Set();
+  for(const g of stages()){
+    if(g.every(v=>pos[v]===v)){g.forEach(v=>locked.add(v));continue}
+    const start=[pos.indexOf(blank()),...g.map(v=>pos.indexOf(v))];
+    const seen=new Set([start.join()]), q=[[start,null]];
+    for(let h=0;h<q.length;h++){
+      const [st,first]=q[h];
+      for(const m of neighbors(st[0])){
+        if(locked.has(m))continue;
+        const nx=st.map((x,j)=>j===0?m:(x===m?st[0]:x)), key=nx.join();
+        if(seen.has(key))continue;
+        seen.add(key);
+        const f=first===null?m:first;
+        if(g.every((v,j)=>nx[j+1]===v))return f;
+        q.push([nx,f]);
+      }
+    }
+    return null;
+  }
+  return null;
+}
+function stopAuto(){clearInterval(auto);auto=null;$('auto').textContent='حل تلقائي'}
+function clearHint(){els.forEach(e=>e.classList.remove('hint'))}
+$('hint').onclick=()=>{
+  if(done||auto)return;clearHint();
+  const m=nextMove();if(m===null)return;
+  helped=true;els[pos[m]].classList.add('hint');
+  $('msg').textContent='ادفع القطعة '+(pos[m]+1);
+};
+$('auto').onclick=()=>{
+  if(auto){stopAuto();return}
+  if(done)return;helped=true;$('auto').textContent='إيقاف';$('msg').textContent='';
+  auto=setInterval(()=>{const m=nextMove();if(m!==null)push(m);if(done||m===null)stopAuto()},180);
+};
 $('new').onclick=start; $('size').onchange=start;
 $('nums').onclick=()=>{img=null;start()};
 $('file').onchange=ev=>{
@@ -112,3 +164,4 @@ start();
 </script>
 </body>
 </html>
+ 
