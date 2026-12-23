@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>لعبة Pousse-Pousse</title>
+<meta name="claude:search" content="لعبة القطع المنزلقة (pousse-pousse، taquin) بالأرقام أو بصورة. يحرك اللاعب القطع حتى يرتبها، مع عدّاد للحركات والوقت وثلاثة مستويات.">
+<style>
+:root{--bg:#e4eef0;--ink:#12343b;--tray:#12343b;--tile:#ffc53d;--edge:#b98500;--card:#fff;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0d2227;--ink:#e4eef0;--tray:#051518;--card:#173840;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0d2227;--ink:#e4eef0;--tray:#051518;--card:#173840;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Tahoma,"Segoe UI",sans-serif;text-align:center}
+main{max-width:440px;margin:auto;padding:16px}
+h1{margin:4px 0 12px;font-size:2rem}
+.row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:10px 0}
+button,select,label.btn{font:inherit;padding:9px 16px;border:2px solid var(--ink);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}
+#board{direction:ltr;position:relative;width:100%;aspect-ratio:1;background:var(--tray);border:8px solid var(--tray);border-radius:14px;touch-action:manipulation}
+.t{position:absolute;padding:3px;border:0;background:none;transition:left .12s,top .12s}
+.t span{display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:8px;background-color:var(--tile);box-shadow:inset 0 -5px var(--edge);color:#12343b;font-weight:bold;font-size:clamp(1.3rem,8vw,2.4rem)}
+.img span{box-shadow:none;font-size:.9rem;align-items:flex-start;justify-content:flex-start;padding:3px;color:#fff;text-shadow:0 0 3px #000}
+#msg{min-height:1.6em;font-size:1.2rem;font-weight:bold}
+@media(prefers-reduced-motion:reduce){.t{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>Pousse-Pousse</h1>
+<div class="row">
+<select id="size" aria-label="المستوى"><option value="3">سهل 3×3</option><option value="4" selected>متوسط 4×4</option><option value="5">صعب 5×5</option></select>
+<button id="new">لعبة جديدة</button>
+</div>
+<div class="row">
+<label class="btn">اختر صورة<input id="file" type="file" accept="image/*" hidden></label>
+<button id="nums">العب بالأرقام</button>
+</div>
+<div class="row"><b>الحركات: <span id="moves">0</span></b><b>الوقت: <span id="time">0</span> ث</b><b>الأفضل: <span id="best">-</span></b></div>
+<div id="board"></div>
+<p id="msg" role="status"></p>
+<p>المس قطعة بجانب الفراغ (أو في نفس صفه أو عموده) لدفعها، أو استعمل أسهم لوحة المفاتيح.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id), board=$('board');
+let n=4, pos=[], els=[], moves=0, secs=0, timer=null, done=false, img=null;
+const blank=()=>n*n-1;
+function place(){
+  els.forEach((e,v)=>{const i=pos.indexOf(v);e.style.left=(i%n)*100/n+'%';e.style.top=Math.floor(i/n)*100/n+'%';});
+}
+function bestKey(){return 'pp-best-'+n}
+function showBest(){let b=null;try{b=localStorage.getItem(bestKey())}catch(e){}$('best').textContent=b||'-'}
+function swap(a,b){[pos[a],pos[b]]=[pos[b],pos[a]]}
+function neighbors(i){const r=Math.floor(i/n),c=i%n,o=[];if(r>0)o.push(i-n);if(r<n-1)o.push(i+n);if(c>0)o.push(i-1);if(c<n-1)o.push(i+1);return o}
+function start(){
+  n=+$('size').value; clearInterval(timer); timer=null; moves=secs=0; done=false;
+  $('moves').textContent=0; $('time').textContent=0; $('msg').textContent='';
+  pos=[...Array(n*n).keys()];
+  // الخلط بحركات حقيقية يضمن أن اللغز قابل للحل
+  let e=blank(), prev=-1;
+  for(let k=0;k<n*n*25;k++){const o=neighbors(e).filter(x=>x!==prev),m=o[Math.random()*o.length|0];swap(e,m);prev=e;e=m}
+  if(pos.every((v,i)=>v===i)){const m=neighbors(e)[0];swap(e,m)}
+  board.innerHTML=''; els=[];
+  for(let v=0;v<blank();v++){
+    const b=document.createElement('button'), s=document.createElement('span');
+    b.className='t'+(img?' img':''); b.style.width=b.style.height=100/n+'%';
+    b.setAttribute('aria-label','القطعة '+(v+1));
+    s.textContent=v+1;
+    if(img){s.style.backgroundImage=`url(${img})`;s.style.backgroundSize=n*100+'%';s.style.backgroundPosition=`${(v%n)*100/(n-1)}% ${Math.floor(v/n)*100/(n-1)}%`}
+    b.append(s); b.onclick=()=>push(pos.indexOf(v)); board.append(b); els.push(b);
+  }
+  place(); showBest();
+}
+function push(i){
+  if(done)return;
+  let e=pos.indexOf(blank());
+  const sameRow=Math.floor(i/n)===Math.floor(e/n), sameCol=i%n===e%n;
+  if(i===e||(!sameRow&&!sameCol))return;
+  const step=(sameRow?1:n)*(i>e?1:-1);
+  while(e!==i){swap(e,e+step);e+=step;moves++}
+  $('moves').textContent=moves;
+  if(!timer)timer=setInterval(()=>$('time').textContent=++secs,1000);
+  place();
+  if(pos.every((v,k)=>v===k)){
+    done=true; clearInterval(timer);
+    $('msg').textContent=`أحسنت! رتبتها في ${moves} حركة و ${secs} ثانية`;
+    try{const b=+localStorage.getItem(bestKey());if(!b||moves<b)localStorage.setItem(bestKey(),moves)}catch(x){}
+    showBest();
+  }
+}
+addEventListener('keydown',ev=>{
+  const d={ArrowUp:[1,0],ArrowDown:[-1,0],ArrowLeft:[0,1],ArrowRight:[0,-1]}[ev.key];
+  if(!d||ev.target.tagName==='SELECT')return; ev.preventDefault();
+  const e=pos.indexOf(blank()),r=Math.floor(e/n)+d[0],c=e%n+d[1];
+  if(r>=0&&r<n&&c>=0&&c<n)push(r*n+c);
+});
+$('new').onclick=start; $('size').onchange=start;
+$('nums').onclick=()=>{img=null;start()};
+$('file').onchange=ev=>{
+  const f=ev.target.files[0]; if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{const p=new Image();p.onload=()=>{
+    const s=Math.min(p.width,p.height),cv=document.createElement('canvas');cv.width=cv.height=800;
+    cv.getContext('2d').drawImage(p,(p.width-s)/2,(p.height-s)/2,s,s,0,0,800,800);
+    img=cv.toDataURL('image/jpeg',.85);start();
+  };p.onerror=()=>$('msg').textContent='تعذرت قراءة الصورة، جرّب صورة JPG أو PNG';p.src=r.result};
+  r.readAsDataURL(f); ev.target.value='';
+};
+start();
+</script>
+</body>
+</html>
